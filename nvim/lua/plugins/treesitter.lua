@@ -12,7 +12,14 @@ return {
   lazy = false,
   build = ":TSUpdate",
   config = function()
-    require("nvim-treesitter").install(parsers)
+    if vim.fn.executable("tree-sitter") == 1 then
+      require("nvim-treesitter").install(parsers)
+    else
+      vim.notify(
+        "tree-sitter CLI not found: parsers won't be installed. Run install.sh or see README.",
+        vim.log.levels.WARN
+      )
+    end
 
     vim.api.nvim_create_autocmd("FileType", {
       callback = function(args)

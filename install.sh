@@ -15,7 +15,32 @@ mkdir -p "$BIN" "$FONT_DIR" "$HOME/.config"
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*"; }
 
-# --- 1. apt packages ---------------------------------------------------------
+# --- 1. link configs ---------------------------------------------------------
+link() {
+    local src="$1" dest="$2"
+    if [[ -L "$dest" ]]; then
+        rm "$dest"
+    elif [[ -e "$dest" ]]; then
+        local backup
+        backup="$dest.bak.$(date +%Y%m%d-%H%M%S)"
+        warn "Backing up existing $dest to $backup"
+        mv "$dest" "$backup"
+    fi
+    ln -s "$src" "$dest"
+    info "Linked $dest -> $src"
+}
+
+link "$DOTFILES/nvim" "$HOME/.config/nvim"
+link "$DOTFILES/kitty" "$HOME/.config/kitty"
+
+# Keep Mint's default ~/.bashrc and source ours from it.
+bash_line="[ -f \"$DOTFILES/.bashrc\" ] && . \"$DOTFILES/.bashrc\""
+if ! grep -qF "$DOTFILES/.bashrc" "$HOME/.bashrc" 2>/dev/null; then
+    printf '\n# personal dotfiles\n%s\n' "$bash_line" >>"$HOME/.bashrc"
+    info "Added dotfiles .bashrc to ~/.bashrc"
+fi
+
+# --- 2. apt packages ---------------------------------------------------------
 if [[ "${1:-}" != "--no-apt" ]]; then
     info "Installing apt packages (needs sudo)"
     sudo apt update
@@ -41,7 +66,7 @@ if command -v node >/dev/null; then
     fi
 fi
 
-# --- 2. tree-sitter CLI (needed by nvim-treesitter to build parsers) ---------
+# --- 3. tree-sitter CLI (needed by nvim-treesitter to build parsers) ---------
 case "$(uname -m)" in
     x86_64) ts_arch=x64 ;;
     aarch64) ts_arch=arm64 ;;
@@ -49,9 +74,10 @@ case "$(uname -m)" in
 esac
 if ! command -v tree-sitter >/dev/null && [[ -n "$ts_arch" ]]; then
     info "Installing tree-sitter CLI to $BIN"
-    curl -fsSL "https://github.com/tree-sitter/tree-sitter/releases/latest/download/tree-sitter-linux-$ts_arch.gz" |
-        gunzip >"$BIN/tree-sitter"
-    chmod +x "$BIN/tree-sitter"
+    if curl -fsSL "https://github.com/tree-sitter/tree-sitter/releases/latest/download/tree-sitter-linux-$ts_arch.gz" |
+        gunzip >"$BIN/tree-sitter"; then
+        chmod +x "$BIN/tree-sitter"
+    fi
     if ! "$BIN/tree-sitter" --version >/dev/null 2>&1; then
         warn "The prebuilt tree-sitter binary doesn't run on this system."
         warn "Build it instead with: cargo install --locked tree-sitter-cli"
@@ -59,39 +85,19 @@ if ! command -v tree-sitter >/dev/null && [[ -n "$ts_arch" ]]; then
     fi
 fi
 
-# --- 3. Nerd Font (kitty uses 0xProto Nerd Font) -----------------------------
-if ! fc-list | grep -qi "0xProto Nerd"; then
+# --- 4. Nerd Font (kitty uses 0xProto Nerd Font) -----------------------------
+if ! fc-list 2>/dev/null | grep -i "0xProto Nerd" >/dev/null; then
     info "Installing 0xProto Nerd Font"
     tmp="$(mktemp -d)"
-    curl -fsSL -o "$tmp/0xProto.zip" \
-        https://github.com/ryanoasis/nerd-fonts/releases/latest/download/0xProto.zip
-    mkdir -p "$FONT_DIR/0xProto"
-    unzip -oq "$tmp/0xProto.zip" -d "$FONT_DIR/0xProto"
-    rm -rf "$tmp"
-    fc-cache -f "$FONT_DIR"
-fi
-
-# --- 4. link configs ---------------------------------------------------------
-link() {
-    local src="$1" dest="$2"
-    if [[ -L "$dest" ]]; then
-        rm "$dest"
-    elif [[ -e "$dest" ]]; then
-        warn "Backing up existing $dest to $dest.bak"
-        mv "$dest" "$dest.bak"
+    if curl -fsSL -o "$tmp/0xProto.zip" \
+        https://github.com/ryanoasis/nerd-fonts/releases/latest/download/0xProto.zip &&
+        mkdir -p "$FONT_DIR/0xProto" &&
+        unzip -oq "$tmp/0xProto.zip" -d "$FONT_DIR/0xProto"; then
+        fc-cache -f "$FONT_DIR"
+    else
+        warn "Couldn't install the Nerd Font; icons will show as boxes until you do."
     fi
-    ln -s "$src" "$dest"
-    info "Linked $dest -> $src"
-}
-
-link "$DOTFILES/nvim" "$HOME/.config/nvim"
-link "$DOTFILES/kitty" "$HOME/.config/kitty"
-
-# Keep Mint's default ~/.bashrc and source ours from it.
-bash_line="[ -f \"$DOTFILES/.bashrc\" ] && . \"$DOTFILES/.bashrc\""
-if ! grep -qF "$DOTFILES/.bashrc" "$HOME/.bashrc" 2>/dev/null; then
-    printf '\n# personal dotfiles\n%s\n' "$bash_line" >>"$HOME/.bashrc"
-    info "Added dotfiles .bashrc to ~/.bashrc"
+    rm -rf "$tmp"
 fi
 
 # --- 5. done -----------------------------------------------------------------
